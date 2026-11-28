@@ -14,7 +14,7 @@ def normalize(file_stream):
 
     for line in file_stream:
         if not line.strip():
-            continue #skip blank lines
+            continue  # skip blank lines
         record = json.loads(line)
         if record["type"] == "station metadata":
             station_metadata = record
@@ -26,7 +26,9 @@ def normalize(file_stream):
             if not variable_metadata:
                 raise ValueError("Variable metadata must be provided before data lines")
             row = FlaggedRow(
-                time=datetime.fromisoformat(record["timestamp"]).replace(tzinfo=TIMEZONE),
+                time=datetime.fromisoformat(record["timestamp"]).replace(
+                    tzinfo=TIMEZONE
+                ),
                 val=record["value"],
                 variable_name=variable_metadata["variable_name"],
                 unit=variable_metadata["units"],
@@ -39,6 +41,3 @@ def normalize(file_stream):
             yield row
         else:
             log.error(f"Unknown record type: {record['type']}")
-
-        
-        

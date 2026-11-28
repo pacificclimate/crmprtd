@@ -28,7 +28,7 @@ def standardized_variable_name(name, station="sitename"):
 
 
 # timezone. There is some guesswork here. The data is from before 2026.
-# but contains no gaps corresponding to daylight savings switches. 
-# Their online weather stations are in PST, so going with a 
+# but contains no gaps corresponding to daylight savings switches.
+# Their online weather stations are in PST, so going with a
 # fixed -8 hours.
 TIMEZONE = timezone(timedelta(hours=-8), "PST without PDT")

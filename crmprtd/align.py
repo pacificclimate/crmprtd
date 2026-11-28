@@ -22,7 +22,7 @@ from geoalchemy2.functions import (
 from geoalchemy2.types import Geography
 from pint import UnitRegistry, UndefinedUnitError, DimensionalityError
 
-from pycds import Obs, History, Network, Variable, Station
+from pycds import Obs, History, Network, Variable, Station, NativeFlag
 from crmprtd.db_exceptions import InsertionError
 
 
@@ -38,7 +38,7 @@ for def_ in (
     "degreeK = degK; offset: 0",
     "degree = π / 180 * radian = deg = Deg = arcdeg = arcdegree = angular_degree",
     "square_meter = meter ** 2 = m2 = sqm",
-    "watt_per_square_metre = watt / square_meter = W/m2 = W/m^2"
+    "watt_per_square_metre = watt / square_meter = W/m2 = W/m^2",
 ):
     ureg.define(def_)
 
@@ -351,6 +351,27 @@ def get_network(sesh, network_name):
     return sesh.query(Network).filter(Network.name == network_name).first()
 
 
+@cached_function(["id"])
+def get_native_flag(sesh, network_name, name):
+    """
+    Find (but not create) a NativeFlag with this code and network
+
+    :param sesh: SQLAlchemy db session
+    :param network_name: name of network the flag is used by
+    :param code: flag code
+    :return: NativeFlag or None
+    """
+
+    with sesh.no_autoflush:
+        flag = (
+            sesh.query(NativeFlag)
+            .join(Network)
+            .filter(and_(Network.name == network_name, NativeFlag.name == name))
+            .first()
+        )
+        return flag
+
+
 def has_required_information(row):
     return (
         row.network_name is not None
@@ -430,6 +451,18 @@ def align(sesh, row, diagnostic=False):
         var_unit = variable.unit
         var_id = variable.id
 
+    # Find a matching NativeFlag object, if needed
+    # (Most data processes import raw, unflagged data and skip this step)
+    flag = None
+    flag_name = getattr(row, "native_flag", None)
+    if flag_name:
+        flag = get_native_flag(sesh, row.network_name, flag_name)
+        if not flag:
+            log.error(
+                f"Flag {row.native_flag} from network {row.network_name} not found in database."
+            )
+            return None
+
     # Convert observation value to database units.
     datum = convert_obs_value_to_db_units(row.val, row.unit, var_unit)
     if datum is None:
@@ -448,4 +481,12 @@ def align(sesh, row, diagnostic=False):
     # Note: We are very specifically creating the Obs object here using the ids
     # to avoid SQLAlchemy adding this object to the session as part of its
     # cascading backref behaviour https://goo.gl/Lchhv6
-    return Obs(history_id=history.id, time=row.time, datum=datum, vars_id=var_id)
+    obs = Obs(history_id=history.id, time=row.time, datum=datum, vars_id=var_id)
+
+    # network QA flags are not a built-in database attribute of an Observation object (in
+    # the ORM, they're a join table). so we're just adding this as an extra python
+    # attribute to tag along with the Observation and be used later in the process
+    # by the insert function.
+    obs.native_flag_id = flag.id if flag else None
+
+    return obs

@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError, DBAPIError
 
 from crmprtd.constants import InsertStrategy
 from crmprtd.db_exceptions import InsertionError
-from pycds import Obs
+from pycds import Obs, ObsRawNativeFlags
 
 
 log = logging.getLogger(__name__)
@@ -264,13 +264,36 @@ def insert_bulk_obs(sesh, observations):
                 pg_insert(Obs)
                 .values([obs_to_pg_insert_dict(o) for o in observations])
                 .on_conflict_do_nothing()
-                .returning(Obs.id)
+                .returning(Obs.id, Obs.history_id, Obs.vars_id, Obs.time)
             ).fetchall()
+
+            # add native flags if present
+            flagged = {
+                (o.history_id, o.vars_id, o.time.replace(tzinfo=None)): o.native_flag_id
+                for o in observations
+                if getattr(o, "native_flag_id", None)
+            }
+            if flagged:
+                flag_rows = [
+                    {
+                        "obs_raw_id": r.id,
+                        "native_flag_id": flagged[(r.history_id, r.vars_id, r.time)],
+                    }
+                    for r in result
+                    if (r.history_id, r.vars_id, r.time) in flagged
+                ]
+                if flag_rows:
+                    sesh.execute(
+                        pg_insert(ObsRawNativeFlags)
+                        .values(flag_rows)
+                        .on_conflict_do_nothing()
+                    )
     except DBAPIError as e:
         # Something really unanticipated happened. Duplicate rows do not trigger an
         # exception.
         log.exception("Unexpected error during bulk insertion")
         return DBMetrics(0, 0, num_to_insert)
+
     sesh.commit()
     num_inserted = len(result)
     return DBMetrics(num_inserted, num_to_insert - num_inserted, 0)
