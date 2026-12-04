@@ -5,6 +5,12 @@ observations into the database. The phase needs to handle any unique
 constraint errors, and track and report on the successes and
 failures. This phase needs to manage the database transactions for
 speed and reliability. This phase is common to all networks.
+Observations may optionally have a "native_flag_id" attribute. This
+is a plain python attribute (not a database column!) added to the
+observation object during the normalization process if the observation
+has a native flag that should be recorded in the database. If an object
+has a native_flag_id, a row linking the observation to its flag will
+additionally be inserted in the ObsRawNativeFlags join table.
 """
 
 from math import floor, log as mathlog
@@ -127,6 +133,17 @@ def insert_single_obs(sesh, obs):
         log.debug("New SAVEPOINT for single observation")
         with sesh.begin_nested():
             sesh.add(obs)
+            # insert flag, if there is one.
+            flag_id = getattr(obs, "native_flag_id", None)
+            if flag_id:
+                # flush the session to populate the observation id.
+                sesh.flush()
+                sesh.execute(
+                    ObsRawNativeFlags.insert().values(
+                        obs_raw_id=obs.id, native_flag_id=flag_id
+                    )
+                )
+
     except IntegrityError as e:
         log.debug(
             "Failure, observation already exists",
@@ -200,6 +217,19 @@ def bisect_insert_strategy(sesh, observations):
             with sesh.begin_nested():
                 log.debug("New SAVEPOINT", extra={"num_obs": len(observations)})
                 sesh.add_all(observations)
+
+                # check for native flags, and add if present
+                if any(getattr(o, "native_flag_id", None) for o in observations):
+                    sesh.flush()  # populates observation IDs
+                    sesh.execute(
+                        ObsRawNativeFlags.insert(),
+                        [
+                            {"obs_raw_id": o.id, "native_flag_id": o.native_flag_id}
+                            for o in observations
+                            if getattr(o, "native_flag_id", None)
+                        ],
+                    )
+
         except IntegrityError:
             log.debug("Failed, splitting observations.")
             sesh.rollback()
@@ -268,6 +298,10 @@ def insert_bulk_obs(sesh, observations):
             ).fetchall()
 
             # add native flags if present
+            # there is a little weirdness around timezones here. The timestamp associated
+            # with the observations returned from the database has no timezone information,
+            # so in order to match up those results (has observation id) with the observation output by the
+            # normalization process (has native flag ids), we need to strip time zone from teh latter.
             flagged = {
                 (o.history_id, o.vars_id, o.time.replace(tzinfo=None)): o.native_flag_id
                 for o in observations

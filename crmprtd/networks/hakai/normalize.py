@@ -17,13 +17,13 @@ def normalize(file_stream):
             continue  # skip blank lines
         record = json.loads(line)
         if "levelname" in record:
-            # this is a log message from the download process. 
+            # this is a log message from the download process.
             # pass it through to logger.
             level = logging.getLevelName(record["levelname"])
             logging.getLogger(record.get("name")).log(
                 level,
                 record["message"],
-                extra={"original_time": record.get("asctime"), "forwarded": True}
+                extra={"original_time": record.get("asctime"), "forwarded": True},
             )
             continue
         if record["type"] == "station metadata":

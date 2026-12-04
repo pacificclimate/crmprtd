@@ -366,7 +366,7 @@ def get_native_flag(sesh, network_name, name):
         flag = (
             sesh.query(NativeFlag)
             .join(Network)
-            .filter(and_(Network.name == network_name, NativeFlag.name == name))
+            .filter(and_(Network.name == network_name, NativeFlag.value == name))
             .first()
         )
         return flag
