@@ -1,11 +1,12 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from math import ceil
+from sqlalchemy import select
 
 import pytest
 import pytz
 
 from crmprtd.more_itertools import cycles
-from pycds import History, Obs
+from pycds import History, Obs, NativeFlag, ObsRawNativeFlags
 from crmprtd.insert import (
     bisect_insert_strategy,
     split,
@@ -192,3 +193,50 @@ def test_single_insert_obs_not_unique(test_session):
     ]
     dbm = single_insert_strategy(test_session, ob)
     assert dbm.skips == 1
+
+
+@pytest.mark.parametrize(
+    "method", (single_insert_strategy, bisect_insert_strategy, bulk_insert_strategy)
+)
+def test_insert_flagged_observations(test_session, method):
+    history = test_session.query(History).first()
+    network = history.station.network
+    variable = network.variables[0]
+
+    flag = NativeFlag(name="TEST_AV", value="AV", network=network, discard=False)
+    test_session.add(flag)
+    test_session.commit()
+
+    def make_obs(day):
+        o = Obs(
+            history_id=history.id,
+            vars_id=variable.id,
+            datum=2.5,
+            time=datetime(2000, 1, 1, 12) + timedelta(days=day),
+        )
+        return o
+
+    def obs_flag(obs, flag_id):
+        obs.native_flag_id = flag_id
+        return obs
+
+    # make an observation with a flag attribute, with a None flag attribute,
+    # and without a flag attribute. only the first should get linked to a flag
+    obs = (
+        [obs_flag(make_obs(0), flag.id)]
+        + [obs_flag(make_obs(1), None)]
+        + [make_obs(2)]
+    )
+
+    dbm = method(test_session, obs)
+    assert dbm.successes == 3
+
+    links = test_session.execute(
+        select(ObsRawNativeFlags.c.obs_raw_id, ObsRawNativeFlags.c.native_flag_id)
+    ).all()
+    assert len(links) == 1
+    assert links[0][1] == flag.id
+    assert (
+        links[0][0]
+        == test_session.query(Obs).filter_by(time=datetime(2000, 1, 1, 12)).first().id
+    )

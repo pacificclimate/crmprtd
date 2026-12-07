@@ -1,0 +1,4 @@
+variable,class_units,description
+timestamp,yyyy-mm-dd h:m,date and time of record
+rain_sitename_flags,character,quality control flag assigned
+rain_sitename,"numeric, mm",rainfall measurement
