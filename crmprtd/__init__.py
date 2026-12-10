@@ -76,7 +76,16 @@ SWOB_PARTNERS = (
     "dfo_ccg_lighthouse",
 )
 
-NETWORKS = SWOB_PARTNERS + ("bc_hydro", "crd", "ec", "moti", "wamr", "wmb", "_test")
+NETWORKS = SWOB_PARTNERS + (
+    "bc_hydro",
+    "crd",
+    "ec",
+    "moti",
+    "wamr",
+    "wmb",
+    "_test",
+    "hakai",
+)
 
 # Maps a network alias to a *list* of networks (names). This allows for both groups
 # and single-network aliases.
